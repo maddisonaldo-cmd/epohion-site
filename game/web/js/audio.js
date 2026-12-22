@@ -20,7 +20,7 @@ export function initAudio() {
     }
   } catch (e) { ctx = null; }
 }
-export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : .8; }
+export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : .8; if (loopGain) loopGain.gain.value = m ? 0 : 1.75; }
 export function listen(p, yaw) { ear.x = p.x; ear.y = p.y; ear.z = p.z; ear.yaw = yaw; }
 const noiseSrc = loop => { const s = ctx.createBufferSource(); s.buffer = nb; s.loop = !!loop; s.loopStart = 0; return s; };
 const filt = (t, f, q = .7) => { const b = ctx.createBiquadFilter(); b.type = t; b.frequency.value = f; b.Q.value = q; return b; };
@@ -60,11 +60,11 @@ const S = {
 };
 export function sfx(name, p, v) { if (ctx && !muted) try { S[name](p, v); } catch (e) { /* звук не критичен */ } }
 // Запись, которая без остановки играет на лодке
-let loopBuf, loopOn = false, loopSrc = null;
+let loopBuf, loopOn = false, loopSrc = null, loopGain = null;
 export function boatLoop(on) {
   loopOn = on; if (!ctx) return;
   if (on && !loopBuf) { loopBuf = fetch('sound/boat.wav').then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)).then(b => { loopBuf = b; boatLoop(loopOn); }).catch(() => { loopBuf = null; }); return; }
-  if (on && !loopSrc && loopBuf instanceof AudioBuffer) { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = loopBuf; s.loop = true; g.gain.value = .9; s.connect(g); g.connect(out); s.start(); loopSrc = s; }
+  if (on && !loopSrc && loopBuf instanceof AudioBuffer) { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = loopBuf; s.loop = true; g.gain.value = muted ? 0 : 1.75; loopGain = g; s.connect(g); g.connect(ctx.destination); /* мимо общего сжатия, иначе запись глохнет под взрывами */ s.start(); loopSrc = s; }
   if (!on && loopSrc) { loopSrc.stop(); loopSrc = null; }
 }
 export const loopPlaying = () => !!loopSrc;
@@ -77,5 +77,5 @@ export function motor(on, power = 0) {
   if (!engine) return;
   const t = ctx.currentTime;
   if (!on) { const e = engine; engine = null; e.g.gain.setTargetAtTime(0, t, .15); setTimeout(() => { e.a.stop(); e.b.stop(); e.n.stop(); }, 900); return; }
-  engine.a.frequency.setTargetAtTime(42 + power * 60, t, .15); engine.b.frequency.setTargetAtTime(21 + power * 30.4, t, .15); engine.f.frequency.setTargetAtTime(300 + power * 700, t, .15); engine.g.gain.setTargetAtTime(.1 + power * .09, t, .15);
+  engine.a.frequency.setTargetAtTime(42 + power * 60, t, .15); engine.b.frequency.setTargetAtTime(21 + power * 30.4, t, .15); engine.f.frequency.setTargetAtTime(300 + power * 700, t, .15); engine.g.gain.setTargetAtTime(.05 + power * .045, t, .15);
 }

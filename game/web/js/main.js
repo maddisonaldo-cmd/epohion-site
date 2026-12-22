@@ -153,7 +153,7 @@ function beginAt(z) { clearFoes(); clearShots(); for (const b of boxes) scene.re
 function clearShots() { for (const s of shells) { scene.remove(s.g); scene.remove(s.ring); } shells = []; bullets = []; for (const n of nades) scene.remove(n.g); nades = []; fx.clear(); }
 function crossing() {
   clearFoes(); clearShots(); for (let i = 0; i < ZONES; i++) world.open(i); world.resetSea(); boat.reset(); boat.on = true; S.stage = 'boat'; S.shellT = 3; S.gunT = 2; S.burst = 0; P.yaw = Math.PI / 2; P.pitch = -.16; gun.root.visible = false; store.set('zone', 'boat'); cam.fov = 70; cam.updateProjectionMatrix(); camPos = null;
-  say('Уходите из красных кругов:\nтуда упадёт снаряд', 6); B.t = 0; B.shore = false; talk('start', true); boatLoop(true);
+  say('Уходите из красных кругов:\nтуда упадёт снаряд', 6); B.t = 0; boatLoop(true);
 }
 function die() { if (S.stage === 'dead' || S.stage === 'win') return; S.before = S.stage; S.stage = 'dead'; S.deadT = 0; S.deaths++; motor(false); boatLoop(false); }
 function retry() { if (S.before === 'boat') return crossing(); if (S.before === 'fight') return beginAt(S.zone); clearFoes(); clearShots(); for (const b of boxes) scene.remove(b); boxes = []; place(PIER - 19, -18); box(PIER - 4, -17); S.stage = 'go'; }
@@ -163,7 +163,7 @@ function hurt(n, from) {
   if (P.hp <= 0) { P.hp = 0; die(); }
 }
 function hurtBoat(n) {
-  if (!boat.on || S.stage !== 'boat') return; boat.hp -= n; boat.flash = Math.min(1, boat.flash + .2 + n / 40); boat.shake = Math.min(1, boat.shake + n / 25); if (n > 3) { sfx('hurt'); if (boat.hp > 0) talk(boat.hp < 35 ? 'low' : 'hit', true); } else sfx('metal', boat.p);
+  if (!boat.on || S.stage !== 'boat') return; boat.hp -= n; boat.flash = Math.min(1, boat.flash + .2 + n / 40); boat.shake = Math.min(1, boat.shake + n / 25); if (n > 3) sfx('hurt'); else sfx('metal', boat.p);
   if (boat.hp <= 0) { boat.hp = 0; boat.on = false; fx.boom(boat.p.clone(), 1.6); fx.splash(boat.p, 1.4); sfx('boom', boat.p, 1.3); boat.hull.visible = false; die(); }
 }
 
@@ -212,18 +212,11 @@ function tickNades(dt) {
 }
 
 // ----------------------------------------------------------------- Переправа
-// Реплики своих над лодкой: по событию или просто по ходу пути
-const TALK = {
-  start: ['Держитесь, свои! Отчаливаем!'],
-  way: ['Там свои, нас ждут!', 'Не сбавляй ход!', 'Свои рядом, прорвёмся!', 'Смотри в оба, тут мины!', 'Ещё немного, братцы!', 'Держи курс на берег!', 'Все целы? Плывём дальше!'],
-  near: ['Ух, рядом легло!', 'Мимо! Крути руль!', 'Чуть не накрыло!'], hit: ['Попали! Держитесь!', 'Нас зацепило!', 'Пробоина! Не тормози!'],
-  low: ['Тонем! Ищи ящик с флажком!', 'Лодка еле держится!'], kit: ['Залатали! Полный вперёд!'], wreck: ['Осторожно, обломки!'], shore: ['Вижу берег! Там свои!'], win: ['Доплыли! Здесь свои!']
-};
-const B = { t: 0, next: 0, last: '', shore: false };
-function talk(k, force) { if (!force && B.t > .8) return; const a = TALK[k].filter(x => x !== B.last || TALK[k].length === 1); B.last = a[Math.floor(rand(a.length))]; B.t = 3.2; B.next = rand(1.5, 3.5); $('talk').textContent = B.last; }
+// Надпись над лодкой: появляется снова и снова всю переправу
+const TALK = 'Свои, свои!', B = { t: 0 };
 function bubble(dt) {
-  const e = $('talk'), on = S.stage === 'boat' || S.stage === 'win'; B.t -= dt; if (S.stage === 'boat' && B.t <= 0 && (B.next -= dt) <= 0) talk(boat.hp < 35 ? 'low' : 'way');
-  e.hidden = !on || B.t <= 0; if (e.hidden) return; const v = boat.p.clone().add(V(0, 3.1, 0)); cam.updateMatrixWorld(); v.project(cam); const w = innerWidth, half = e.offsetWidth / 2 + 10; e.style.left = clamp((v.x * .5 + .5) * w, half, w - half) + 'px'; e.style.top = clamp((.5 - v.y * .5) * innerHeight, 110, innerHeight - 40) + 'px';
+  const e = $('talk'), on = S.stage === 'boat' || S.stage === 'win'; B.t = (B.t + dt) % 3.4; if (!e.textContent) e.textContent = TALK;
+  e.hidden = !on || B.t > 2.6; if (e.hidden) return; const v = boat.p.clone().add(V(0, 3.1, 0)); cam.updateMatrixWorld(); v.project(cam); const w = innerWidth, half = e.offsetWidth / 2 + 10; e.style.left = clamp((v.x * .5 + .5) * w, half, w - half) + 'px'; e.style.top = clamp((.5 - v.y * .5) * innerHeight, 110, innerHeight - 40) + 'px';
 }
 let camPos = null; const ringMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { k: { value: 0 } }, vertexShader: 'varying vec2 u;uniform float t;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float k;void main(){float r=length(u),a=atan(u.y,u.x);float e=smoothstep(.86,.9,r)*(1.-smoothstep(.97,1.,r)),i=smoothstep(.02,.0,abs(r-k*.88)),f=.16*(1.-smoothstep(.9,.95,r)),d=smoothstep(.0,.3,sin(a*12.))*smoothstep(.72,.74,r)*(1.-smoothstep(.79,.81,r));float z=max(max(e,i*.9),max(f,d*.7));if(r>1.)discard;gl_FragColor=vec4(vec3(2.6,.16,.05),z);}' }), ringG = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
 const shellG = new THREE.SphereGeometry(.5, 12, 8), shellM = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 3.4, .9), fog: false });
@@ -232,15 +225,14 @@ function fireShell(from, to) { const T = Math.max(.5, Math.hypot(from.x - to.x, 
 function sea(dt) {
   const b = boat, prog = clamp((b.p.z - 15) / (FAR - 15), 0, 1); boat.tick(S.t, dt, inp, fx); motor(b.on, clamp(Math.abs(b.speed) / 15, 0, 1.4));
   if (b.on) {
-    if (FAR - b.p.z < 7) { S.stage = 'win'; b.on = false; motor(false); boatLoop(false); clearShots(); talk('win', true); store.set('zone', ''); setTimeout(win, 900); return; }
+    if (FAR - b.p.z < 7) { S.stage = 'win'; b.on = false; motor(false); boatLoop(false); clearShots(); store.set('zone', ''); setTimeout(win, 900); return; }
     S.shellT -= dt; if (S.shellT <= 0) { S.shellT = lerp(CFG.shellFar, CFG.shellNear, prog); const n = prog > .5 ? 3 : 2; for (let i = 0; i < n; i++) { const from = world.guns[Math.floor(rand(world.guns.length))].clone(), to = predict(from, CFG.shellSpeed), s = i ? 26 : 4.5; to.x += rand(-s, s); to.z = Math.min(to.z + rand(-s, s), FAR - 5); to.y = 0; fireShell(from, to); } }
     if (FAR - b.p.z < CFG.mgRange) { S.gunT -= dt; if (S.gunT <= 0) { if (S.burst <= 0) { S.burst = 9; S.gun = Math.floor(rand(world.guns.length)); } const o = world.guns[S.gun].clone().add(V(2, -1.4, 3)), a = predict(o, 220).add(V(rand(-4.2, 4.2), rand(0, 1.8), 0)), d = a.clone().sub(o).normalize(); bullets.push({ p: o, d, t: 0 }); fx.tracer(o, o.clone().addScaledVector(d, Math.min(o.distanceTo(a) + 12, 700)), 220, 1.6); fx.f.add({ p: o.clone(), v: V(), s0: 1.6, s1: 2.4, life: .06, c: [9, 5, 1.8], a: 1 }); if (S.burst % 2) sfx('enemy', b.p.clone().lerp(o, .12)); S.burst--; S.gunT = S.burst > 0 ? .11 : rand(1.3, 2.4); } }
-    if (!B.shore && FAR - b.p.z < 330) { B.shore = true; talk('shore', true); }
     const f = b.fwd; for (const o of world.sea) {
       if (!o.on) continue; const dx = o.x - b.p.x, dz = o.z - b.p.z; if (Math.abs(dx) + Math.abs(dz) > 24) continue; const k = clamp(dx * f.x + dz * f.z, -2.8, 3), ex = dx - f.x * k, ez = dz - f.z * k, d = Math.hypot(ex, ez); if (d > o.r) continue;
       if (o.kind === 'mine') { o.on = false; o.g.visible = false; const p = V(o.x, .5, o.z); fx.boom(p, 1.7, [.8, .78, .76]); fx.splash(p, 1.5); sfx('boom', p, 1.3); hurtBoat(25); }
-      else if (o.kind === 'kit') { o.on = false; o.g.visible = false; b.hp = Math.min(100, b.hp + 30); sfx('pick'); say('Лодка подлатана: +30', 2); talk('kit', true); }
-      else { const l = Math.hypot(dx, dz) || 1, ax = -dx / l, az = -dz / l; b.p.x += ax * .3; b.p.z += az * .3; b.v.set(ax * 6, 0, az * 6); b.speed = Math.min(b.speed, 2.5); if (S.t > (b.crash || 0)) { b.crash = S.t + 1.2; hurtBoat(10); sfx('metal', b.p); if (b.on) talk('wreck', true); } }
+      else if (o.kind === 'kit') { o.on = false; o.g.visible = false; b.hp = Math.min(100, b.hp + 30); sfx('pick'); say('Лодка подлатана: +30', 2); }
+      else { const l = Math.hypot(dx, dz) || 1, ax = -dx / l, az = -dz / l; b.p.x += ax * .3; b.p.z += az * .3; b.v.set(ax * 6, 0, az * 6); b.speed = Math.min(b.speed, 2.5); if (S.t > (b.crash || 0)) { b.crash = S.t + 1.2; hurtBoat(10); sfx('metal', b.p); } }
       if (!b.on) break;
     }
   }
@@ -248,7 +240,7 @@ function sea(dt) {
     s.t += dt; const l = s.T - s.t; s.g.position.set(s.from.x + s.v.x * s.t, s.from.y + s.v.y * s.t - 4.9 * s.t * s.t, s.from.z + s.v.z * s.t); const big = 1 + s.g.position.distanceTo(cam.position) * .006; s.g.scale.set(2.4 * big, big, big); s.g.rotation.set(0, Math.atan2(-s.v.z, s.v.x), Math.atan2(s.v.y - 9.8 * s.t, Math.hypot(s.v.x, s.v.z)));
     if (Math.random() < dt * 24) fx.n.add({ p: s.g.position.clone(), v: V(), s0: .5, s1: 2.4, life: .9, c: [.4, .37, .34], a: .35 });
     if (l < CFG.warn) { s.ring.visible = true; s.ring.position.set(s.to.x, wave(s.to.x, s.to.z, S.t) + .5, s.to.z); s.ring.material.uniforms.k.value = 1 - l / CFG.warn; } if (!s.w && l < 1.4) { s.w = true; sfx('whistle', s.to); } if (l > 0) return true;
-    scene.remove(s.g); scene.remove(s.ring); s.ring.material.dispose(); fx.splash(s.to, 1.9); fx.light(s.to.clone().add(V(0, 2, 0)), 700, 60, .3); fx.f.add({ p: s.to.clone().add(V(0, 1, 0)), v: V(), s0: 4, s1: 9, life: .14, c: [9, 5, 1.8], a: 1 }); sfx('boom', s.to); const d = Math.hypot(s.to.x - b.p.x, s.to.z - b.p.z); b.shake = Math.min(1, b.shake + 4 / (d + 4)); if (d >= CFG.shellR && d < 13 && b.on && Math.random() < .35) talk('near'); if (d < CFG.shellR) hurtBoat(CFG.shellDmg * (1 - .5 * d / CFG.shellR)); return false;
+    scene.remove(s.g); scene.remove(s.ring); s.ring.material.dispose(); fx.splash(s.to, 1.9); fx.light(s.to.clone().add(V(0, 2, 0)), 700, 60, .3); fx.f.add({ p: s.to.clone().add(V(0, 1, 0)), v: V(), s0: 4, s1: 9, life: .14, c: [9, 5, 1.8], a: 1 }); sfx('boom', s.to); const d = Math.hypot(s.to.x - b.p.x, s.to.z - b.p.z); b.shake = Math.min(1, b.shake + 4 / (d + 4)); if (d < CFG.shellR) hurtBoat(CFG.shellDmg * (1 - .5 * d / CFG.shellR)); return false;
   });
   bullets = bullets.filter(q => { q.t += dt; const a = q.p.clone(); q.p.addScaledVector(q.d, 220 * dt); const c = b.p.clone().add(V(0, .9, 0)), k = clamp(c.clone().sub(a).dot(q.d), 0, 220 * dt); if (b.on && a.clone().addScaledVector(q.d, k).distanceTo(c) < 1.9) { hurtBoat(CFG.mgDmg); fx.hit(c.add(V(rand(-1, 1), rand(-.4, .4), rand(-1, 1))), V(0, 1, 0), 'metal'); return false; } if (q.p.y < 0) { fx.hit(V(q.p.x, .1, q.p.z), V(0, 1, 0), 'water'); return false; } return q.t < 5; });
   if (b.hp < 40 && b.on && Math.random() < dt * 7) fx.n.add({ p: b.p.clone().addScaledVector(b.fwd, -3).add(V(0, 1.4, 0)), v: V(0, 2, 0), s0: .5, s1: 3.4, life: 2, c: [.07, .065, .06], a: .6 });
