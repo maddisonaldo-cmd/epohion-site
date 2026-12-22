@@ -5,7 +5,7 @@ import { Batch, M, rbox, cyl, prep, mergeGeometries } from './geo.js';
 import { Soldier } from './soldier.js';
 
 export class Boat {
-  constructor(scene, mats, noiseTex) {
+  constructor(scene, mats, noiseTex, rifle) {
     this.root = new THREE.Group(); this.hull = new THREE.Group(); this.root.add(this.hull); scene.add(this.root);
     const b = new Batch(), G = 0x68736a, D = 0x4a524c, R = Math.PI / 2;
     // Обводы корпуса: сечения от кормы к носу
@@ -31,6 +31,8 @@ export class Boat {
     this.hull.add(b.build(mats));
     const gl = new THREE.Mesh(new THREE.PlaneGeometry(1.1, .48), new THREE.MeshPhysicalMaterial({ color: 0xaec4c4, transparent: true, opacity: .22, roughness: .05, side: THREE.DoubleSide })); gl.position.set(.9, 1.36, 0); gl.rotation.set(0, R, 0); gl.rotateX(-.3); this.hull.add(gl);
     this.man = new Soldier('ally', mats, null); this.man.root.position.set(-.05, .2, 0); this.hull.add(this.man.root); Object.assign(this.man.s, { aim: 0, crouch: .12 });
+    // Свои на борту
+    this.crew = [[-.95, -.45, -.5], [-.95, .5, .5]].map(([x, z, yaw], i) => { const c = new Soldier('ally', mats, rifle.clone()); c.root.position.set(x, .22, z); c.root.rotation.y = -yaw; Object.assign(c.s, { crouch: 1, aim: i ? .9 : .5 }); this.hull.add(c.root); return c; });
     // Пенный след
     const N = this.N = 90, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(N * 4), 2)); g.setAttribute('a', new THREE.BufferAttribute(new Float32Array(N * 2), 1)); const I = []; for (let i = 0; i < N - 1; i++) { const a = i * 2; I.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } g.setIndex(I);
     this.trail = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { n: { value: noiseTex } }, vertexShader: 'attribute float a;varying float A;varying vec2 u;void main(){A=a;u=uv;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}', fragmentShader: 'uniform sampler2D n;varying float A;varying vec2 u;void main(){float e=abs(u.x*2.-1.),f=texture2D(n,vec2(u.x*.5,u.y*.06)).z*.6+texture2D(n,vec2(u.x*1.3,u.y*.17)).z*.5;float k=smoothstep(.72-A*.45,.9,f+smoothstep(.5,.95,e)*.22)*(1.-smoothstep(.9,1.,e))*A;gl_FragColor=vec4(vec3(.8,.74,.68),k*.85);}' })); this.trail.frustumCulled = false; this.trail.renderOrder = 2; scene.add(this.trail);
@@ -49,6 +51,7 @@ export class Boat {
     p.y = damp(p.y, (bw + sn) / 2 - .12 + fast * .12 + Math.abs(slam) * 2, 9, dt); this.pitch = damp(this.pitch, Math.atan2(bw - sn, 6) + fast * .085 + slam, 6, dt); this.roll = damp(this.roll, Math.atan2(h(0, -1.1) - h(0, 1.1), 2.2) * .6 + this.steer * fast * .24, 5, dt);
     this.root.position.copy(p); this.root.rotation.y = -this.yaw; this.hull.rotation.set(this.roll, 0, this.pitch, 'YZX');
     const m = this.man; m.s.pitch = 0; m.pose(dt, { R: V(.42, .98, .16 + this.steer * .05), L: V(.42, .98 , -.16 + this.steer * .05), feet: [V(.12, .09, -.17), V(-.12, .09, .17)] });
+    for (const c of this.crew) c.pose(dt);
     this.flash = Math.max(0, this.flash - dt * 1.4); this.shake = Math.max(0, this.shake - dt * 1.8);
     if (fx && this.on && Math.abs(this.speed) > 3) { this.sp = (this.sp || 0) - dt * Math.abs(this.speed); if (this.sp < 0) { this.sp = .55; for (const s of [-1, 1]) fx.wake(p.clone().addScaledVector(f, 1.9).addScaledVector(sd, s * .95).add(V(0, .15, 0)), sd.clone().multiplyScalar(s * (1 + fast * 2.2)).add(V(0, 1 + fast * 2, 0)).addScaledVector(this.v, .55), .5 + fast * .55); fx.wake(p.clone().addScaledVector(f, -3.7), V(0, 1.6 + fast * 1.6, 0).addScaledVector(this.v, .25), .9); } }
     // След

@@ -11,12 +11,13 @@ import { Soldier } from './soldier.js';
 import { ViewGun, thirdRifle } from './weapon.js';
 import { Boat } from './boat.js';
 import { Fx } from './fx.js';
-import { initAudio, sfx, listen, motor, setMuted } from './audio.js';
+import { initAudio, sfx, listen, motor, boatLoop, loopPlaying, setMuted } from './audio.js';
 
 // ------------------------------------------------------------- Настройки игры
 const CFG = {
+  // Обойма бесконечная: патроны не тратятся, перезарядки нет
   first: [3, 4, 4, 4, 5, 5], second: [3, 3, 4, 5, 5, 6], holdTime: 45, holdEvery: 12, holdWave: 3,
-  dmg: 36, head: 4, rate: .1, mag: 30, ammo: 180, nades: 3, enemyDmg: 5, enemyAcc: .45,
+  dmg: 36, head: 4, rate: .1, nades: 3, enemyDmg: 5, enemyAcc: .45,
   shellFar: 3.2, shellNear: 2.2, shellDmg: 14, shellR: 5.2, shellSpeed: 130, warn: 3.4, mgRange: 650, mgDmg: 1
 };
 const $ = id => document.getElementById(id), store = { get(k) { try { return localStorage.getItem('bereg.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('bereg.' + k, v); } catch { /* память недоступна */ } } };
@@ -69,7 +70,7 @@ $('view').addEventListener('touchstart', e => { useTouch(); e.preventDefault(); 
 const stick = t => { const x = clamp((t.clientX - T.cx) / 58, -1, 1), y = clamp((t.clientY - T.cy) / 58, -1, 1); T.sx = x; T.sy = y; $('stick').firstElementChild.style.transform = `translate(${x * 40}px,${y * 40}px)`; };
 addEventListener('touchmove', e => { for (const t of e.changedTouches) { if (t.identifier === T.move) stick(t); if (t.identifier === T.look) { inp.dx += (t.clientX - T.lx) * 2.6; inp.dy += (t.clientY - T.ly) * 2.6; idle = 0; T.lx = t.clientX; T.ly = t.clientY; } } }, { passive: true });
 const endT = e => { for (const t of e.changedTouches) { if (t.identifier === T.move) { T.move = null; T.sx = T.sy = 0; $('stick').firstElementChild.style.transform = ''; } if (t.identifier === T.look) T.look = null; } }; addEventListener('touchend', endT); addEventListener('touchcancel', endT);
-const PAD = { fire: 'fire', reload: 'KeyR', nade: 'KeyG', jump: 'Space', boost: 'ShiftLeft', pause: 'KeyP' };
+const PAD = { fire: 'fire', nade: 'KeyG', jump: 'Space', boost: 'ShiftLeft', pause: 'KeyP' };
 for (const b of $('pad').querySelectorAll('button')) {
   const k = b.dataset.k; let id = null, x, y;
   b.addEventListener('pointerdown', e => { e.preventDefault(); id = e.pointerId; x = e.clientX; y = e.clientY; if (k === 'aim' || k === 'crouch') { const n = k === 'aim' ? 'aim' : 'KeyC'; keys[n] = !keys[n]; b.classList.toggle('on', keys[n]); } else { press(PAD[k]); b.classList.add('on'); } });
@@ -80,7 +81,7 @@ $('use').addEventListener('click', () => press('KeyE'));
 
 // ----------------------------------------------------------------- Состояние
 const S = { stage: 'menu', zone: 0, wave: 0, queue: [], hold: 0, holdT: 0, msgT: 0, time: 0, kills: 0, deaths: 0, deadT: 0, before: 'fight', paused: false, shellT: 0, gunT: 0, burst: 0, gun: 0, t: 0 };
-const P = { p: V(), v: V(), yaw: 0, pitch: 0, hp: 100, mag: 30, ammo: 180, nades: 3, eye: 1.62, land: 0, ground: true, aim: 0, reload: 0, cd: 0, since: 9, red: 0, step: 0, shake: 0, rec: 0, roll: 0 };
+const P = { p: V(), v: V(), yaw: 0, pitch: 0, hp: 100, nades: 3, eye: 1.62, land: 0, ground: true, aim: 0, cd: 0, since: 9, red: 0, step: 0, shake: 0, rec: 0, climb: 0, roll: 0 };
 let world, gun, boat, fx, water, mats, enemies = [], nades = [], shells = [], bullets = [], boxes = [], boxModel, rifle;
 const playing = () => S.stage !== 'menu' && !S.paused && S.stage !== 'win';
 const onFoot = () => S.stage !== 'boat' && !(S.stage === 'dead' && S.before === 'boat') && S.stage !== 'win';
@@ -147,14 +148,14 @@ function dropFoe(e) { scene.remove(e.m.root); e.m.mesh.skeleton.dispose(); }
 // --------------------------------------------------------------------- Этапы
 function box(x, z) { const g = boxModel.clone(); g.position.set(x, ground(x, z), z); g.rotation.y = .4; scene.add(g); boxes.push(g); }
 function startZone(z) { S.zone = z; S.wave = 0; S.stage = 'fight'; store.set('zone', z); box(ZONE0 + z * ZLEN - 3, -20); wavef(z, CFG.first[z], true); }
-function place(x, z, yaw = 0) { Object.assign(P, { hp: 100, mag: CFG.mag, ammo: CFG.ammo, nades: CFG.nades, yaw, pitch: 0, reload: 0, aim: 0, red: 0, since: 9, eye: 1.62, shake: 0 }); P.p.set(x, ground(x, z), z); P.v.set(0, 0, 0); gun.root.visible = true; }
+function place(x, z, yaw = 0) { Object.assign(P, { hp: 100, nades: CFG.nades, yaw, pitch: 0, aim: 0, red: 0, since: 9, eye: 1.62, shake: 0 }); P.p.set(x, ground(x, z), z); P.v.set(0, 0, 0); gun.root.visible = true; }
 function beginAt(z) { clearFoes(); clearShots(); for (const b of boxes) scene.remove(b); boxes = []; for (let i = 0; i < z; i++) world.open(i); place(ZONE0 + z * ZLEN - (z ? 7 : 26), -21); startZone(z); say(z ? `Рубеж ${z + 1} из ${ZONES}` : 'Пробейтесь к лодке\nна дальнем причале', z ? 3 : 5); }
 function clearShots() { for (const s of shells) { scene.remove(s.g); scene.remove(s.ring); } shells = []; bullets = []; for (const n of nades) scene.remove(n.g); nades = []; fx.clear(); }
 function crossing() {
   clearFoes(); clearShots(); for (let i = 0; i < ZONES; i++) world.open(i); world.resetSea(); boat.reset(); boat.on = true; S.stage = 'boat'; S.shellT = 3; S.gunT = 2; S.burst = 0; P.yaw = Math.PI / 2; P.pitch = -.16; gun.root.visible = false; store.set('zone', 'boat'); cam.fov = 70; cam.updateProjectionMatrix(); camPos = null;
-  say('Уходите из красных кругов:\nтуда упадёт снаряд', 6);
+  say('Уходите из красных кругов:\nтуда упадёт снаряд', 6); B.t = 0; B.shore = false; talk('start', true); boatLoop(true);
 }
-function die() { if (S.stage === 'dead' || S.stage === 'win') return; S.before = S.stage; S.stage = 'dead'; S.deadT = 0; S.deaths++; motor(false); }
+function die() { if (S.stage === 'dead' || S.stage === 'win') return; S.before = S.stage; S.stage = 'dead'; S.deadT = 0; S.deaths++; motor(false); boatLoop(false); }
 function retry() { if (S.before === 'boat') return crossing(); if (S.before === 'fight') return beginAt(S.zone); clearFoes(); clearShots(); for (const b of boxes) scene.remove(b); boxes = []; place(PIER - 19, -18); box(PIER - 4, -17); S.stage = 'go'; }
 function hurt(n, from) {
   if (P.hp <= 0 || !onFoot()) return; P.hp -= n; P.since = 0; P.red = Math.min(1, P.red + .4); P.shake = Math.min(1, P.shake + .25 + n / 60); sfx('hurt');
@@ -162,30 +163,29 @@ function hurt(n, from) {
   if (P.hp <= 0) { P.hp = 0; die(); }
 }
 function hurtBoat(n) {
-  if (!boat.on || S.stage !== 'boat') return; boat.hp -= n; boat.flash = Math.min(1, boat.flash + .2 + n / 40); boat.shake = Math.min(1, boat.shake + n / 25); if (n > 3) sfx('hurt'); else sfx('metal', boat.p);
+  if (!boat.on || S.stage !== 'boat') return; boat.hp -= n; boat.flash = Math.min(1, boat.flash + .2 + n / 40); boat.shake = Math.min(1, boat.shake + n / 25); if (n > 3) { sfx('hurt'); if (boat.hp > 0) talk(boat.hp < 35 ? 'low' : 'hit', true); } else sfx('metal', boat.p);
   if (boat.hp <= 0) { boat.hp = 0; boat.on = false; fx.boom(boat.p.clone(), 1.6); fx.splash(boat.p, 1.4); sfx('boom', boat.p, 1.3); boat.hull.visible = false; die(); }
 }
 
 // --------------------------------------------------------------- Игрок и бой
 function shoot() {
-  P.mag--; P.cd = CFG.rate; gun.fire(); const mv = Math.hypot(P.v.x, P.v.z) / 6.8, sp = lerp(.024 + mv * .03 + P.rec * .012, .0022 + mv * .006, P.aim); P.rec = Math.min(1.6, P.rec + .22);
+  P.cd = CFG.rate; gun.fire(); const mv = Math.hypot(P.v.x, P.v.z) / 6.8, sp = lerp(.024 + mv * .03 + P.rec * .012, .0022 + mv * .006, P.aim); P.rec = Math.min(1.6, P.rec + .22);
   const o = cam.position.clone(), d = V(0, 0, -1).applyQuaternion(cam.quaternion), a = rand(6.28), r = Math.sqrt(Math.random()) * sp, R = V(1, 0, 0).applyQuaternion(cam.quaternion), U = V(0, 1, 0).applyQuaternion(cam.quaternion); d.addScaledVector(R, Math.cos(a) * r).addScaledVector(U, Math.sin(a) * r).normalize();
   const w = world.ray(o, d, 320); let best = w.t, foe = null; for (const e of enemies) if (e.hp > 0) { const h = e.test(o, d, best); if (h) { best = h[0]; foe = [e, h[1]]; } }
   const end = o.clone().addScaledVector(d, best), tip = gun.muzzle.clone(); fx.muzzle(tip, d, true); fx.tracer(tip.clone().addScaledVector(d, .8), end, 300, .8); sfx('shot'); fx.casing(gun.port, R.clone().multiplyScalar(rand(1.4, 2.4)).addScaledVector(U, rand(1.2, 2)).add(P.v));
   if (foe) { const hd = foe[1] === 2; foe[0].hurt(CFG.dmg * (hd ? CFG.head : 1), d); fx.blood(end); mark(hd, foe[0].hp <= 0); sfx('mark', null, hd); }
   else if (w.kind) { fx.hit(end, w.n, w.kind); if (w.kind === 'metal') sfx('metal', end); }
-  P.pitch = Math.min(1.45, P.pitch + lerp(.0074, .0046, P.aim)); P.yaw += rand(-.003, .003);
+  const up = lerp(.0074, .0046, P.aim) * (1 - P.climb / .055); P.climb += up; P.pitch = Math.min(1.45, P.pitch + up); P.yaw += rand(-.003, .003);
 }
 const mark = (head, kill) => { const m = $('mark'); m.style.color = head || kill ? '#ff5a30' : '#fff'; m.getAnimations().forEach(a => a.cancel()); m.animate([{ opacity: 1, transform: `scale(${kill ? 1.5 : 1.1})` }, { opacity: 0, transform: 'scale(.9)' }], kill ? 380 : 220); };
-function reload() { if (P.mag < CFG.mag && P.ammo > 0 && P.reload <= 0) { P.reload = 1; sfx('reload'); } }
 function boom(p, k, r, dmg) {
   fx.boom(p, k); sfx('boom', p); const d = cam.position.distanceTo(p); P.shake = Math.min(1.4, P.shake + 5 * k / (d + 3));
   for (const e of enemies) if (e.hp > 0) { const q = e.m.chest.distanceTo(p); if (q < r) { e.hurt(dmg * (1 - .6 * q / r), e.p.clone().sub(p).normalize()); if (e.hp <= 0) mark(false, true); } } const q = P.p.distanceTo(p); if (q < r * .6 && onFoot()) hurt(70 * (1 - q / (r * .6)), p);
 }
 function player(dt) {
-  const live = P.hp > 0; P.since += dt; P.red = Math.max(0, P.red - dt * 1.5); P.rec = Math.max(0, P.rec - dt * 3.5); if (live && P.since > 5) P.hp = Math.min(100, P.hp + 14 * dt);
+  const live = P.hp > 0; P.since += dt; P.red = Math.max(0, P.red - dt * 1.5); P.rec = Math.max(0, P.rec - dt * 3.5); const back = P.climb * (1 - Math.exp(-(keys.fire ? .8 : 6) * dt)); P.climb -= back; P.pitch -= back; if (live && P.since > 5) P.hp = Math.min(100, P.hp + 14 * dt);
   const ms = .0021 * sens * lerp(1, .5, P.aim), gx = inp.dx, gy = inp.dy; if (live) { P.yaw += gx * ms; P.pitch = clamp(P.pitch - gy * ms, -1.45, 1.45); }
-  const crouch = live && keys.KeyC, sprint = live && inp.sprint && inp.fwd > .3 && P.aim < .2 && P.reload <= 0 && !keys.fire && !crouch, sp = crouch ? 2.2 : sprint ? 6.8 : lerp(4.3, 2.6, P.aim), f = V(Math.cos(P.yaw), 0, Math.sin(P.yaw)), s = V(-f.z, 0, f.x);
+  const crouch = live && keys.KeyC, sprint = live && inp.sprint && inp.fwd > .3 && P.aim < .2 && !keys.fire && !crouch, sp = crouch ? 2.2 : sprint ? 6.8 : lerp(4.3, 2.6, P.aim), f = V(Math.cos(P.yaw), 0, Math.sin(P.yaw)), s = V(-f.z, 0, f.x);
   const w = live ? f.multiplyScalar(inp.fwd).addScaledVector(s, inp.side) : V(); if (w.length() > 1) w.normalize(); w.multiplyScalar(sp); const k = 1 - Math.exp(-(P.ground ? 11 : 2) * dt); P.v.x += (w.x - P.v.x) * k; P.v.z += (w.z - P.v.z) * k;
   if (live && took('Space') && P.ground && !crouch) { P.v.y = 4.9; P.ground = false; sfx('step', null, 1.4); }
   P.p.x += P.v.x * dt; P.p.z += P.v.z * dt; P.v.y -= 14 * dt; P.p.y += P.v.y * dt;
@@ -194,13 +194,12 @@ function player(dt) {
   const hs = Math.hypot(P.v.x, P.v.z); if (P.ground) { P.step += hs * dt; if (P.step > (sprint ? 2.5 : 1.9)) { P.step = 0; sfx('step', null, P.p.z > 0 ? 1.7 : 1); if (sprint) fx.dust(P.p); if (P.p.z > 1.5) fx.hit(P.p.clone(), V(0, 1, 0), 'water'); } }
   P.eye = damp(P.eye, live ? crouch ? .98 : 1.62 : .28, live ? 11 : 5, dt); P.land = damp(P.land, 0, 9, dt); P.shake = Math.max(0, P.shake - dt * 2.4); P.roll = damp(P.roll, live ? -inp.side * .012 : .55, 5, dt);
   if (live) {
-    P.aim = clamp(P.aim + (keys.aim && P.reload <= 0 && !sprint ? 6 : -7) * dt, 0, 1); P.cd -= dt;
-    if (P.reload > 0) { P.reload -= dt / 1.9; if (P.reload <= 0) { const n = Math.min(CFG.mag - P.mag, P.ammo); P.mag += n; P.ammo -= n; } }
-    else { if (took('KeyR')) reload(); if (took('KeyG') && P.nades > 0) throwNade(); if (keys.fire && P.cd <= 0) { if (P.mag > 0) shoot(); else { P.cd = .3; sfx('empty'); reload(); } } }
+    P.aim = clamp(P.aim + (keys.aim && !sprint ? 6 : -7) * dt, 0, 1); P.cd -= dt;
+    { if (took('KeyG') && P.nades > 0) throwNade(); if (keys.fire && P.cd <= 0) { shoot(); } }
   }
   const q = P.shake * P.shake * .05, bob = P.step / 1.9 * Math.PI; cam.position.set(P.p.x, P.p.y + P.eye - P.land + Math.sin(bob * 2) * .016 * Math.min(hs / 4, 1.3), P.p.z); cam.rotation.set(P.pitch + rand(-q, q), -P.yaw - Math.PI / 2 + rand(-q, q), P.roll + rand(-q, q));
   const fov = lerp(75 + (sprint ? 5 : 0), 48, smooth(0, 1, P.aim)); if (Math.abs(cam.fov - fov) > .05) { cam.fov = damp(cam.fov, fov, 16, dt); cam.updateProjectionMatrix(); }
-  gun.root.visible = live; gun.tick(dt, { aim: P.aim, speed: P.ground ? hs : 0, sprint, dx: gx, dy: gy, reload: Math.max(P.reload, 0) }); P.sp = hs;
+  gun.root.visible = live; gun.tick(dt, { aim: P.aim, speed: P.ground ? hs : 0, sprint, dx: gx, dy: gy, reload: 0 }); P.sp = hs;
 }
 function throwNade() { P.nades--; const d = V(0, 0, -1).applyQuaternion(cam.quaternion), g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.CapsuleGeometry(.04, .05, 6, 14), nadeMat), Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(.012, .015, .05, 8), nadeMat), {})); g.children[1].position.y = .07; g.children[0].castShadow = true; scene.add(g); nades.push({ g, p: cam.position.clone().addScaledVector(d, .5), v: d.multiplyScalar(16).add(V(0, 4, 0)).addScaledVector(P.v, .5), t: 2.4 }); }
 const nadeMat = new THREE.MeshStandardMaterial({ color: 0x39422a, roughness: .6, metalness: .3 });
@@ -213,6 +212,19 @@ function tickNades(dt) {
 }
 
 // ----------------------------------------------------------------- Переправа
+// Реплики своих над лодкой: по событию или просто по ходу пути
+const TALK = {
+  start: ['Держитесь, свои! Отчаливаем!'],
+  way: ['Там свои, нас ждут!', 'Не сбавляй ход!', 'Свои рядом, прорвёмся!', 'Смотри в оба, тут мины!', 'Ещё немного, братцы!', 'Держи курс на берег!', 'Все целы? Плывём дальше!'],
+  near: ['Ух, рядом легло!', 'Мимо! Крути руль!', 'Чуть не накрыло!'], hit: ['Попали! Держитесь!', 'Нас зацепило!', 'Пробоина! Не тормози!'],
+  low: ['Тонем! Ищи ящик с флажком!', 'Лодка еле держится!'], kit: ['Залатали! Полный вперёд!'], wreck: ['Осторожно, обломки!'], shore: ['Вижу берег! Там свои!'], win: ['Доплыли! Здесь свои!']
+};
+const B = { t: 0, next: 0, last: '', shore: false };
+function talk(k, force) { if (!force && B.t > .8) return; const a = TALK[k].filter(x => x !== B.last || TALK[k].length === 1); B.last = a[Math.floor(rand(a.length))]; B.t = 3.2; B.next = rand(1.5, 3.5); $('talk').textContent = B.last; }
+function bubble(dt) {
+  const e = $('talk'), on = S.stage === 'boat' || S.stage === 'win'; B.t -= dt; if (S.stage === 'boat' && B.t <= 0 && (B.next -= dt) <= 0) talk(boat.hp < 35 ? 'low' : 'way');
+  e.hidden = !on || B.t <= 0; if (e.hidden) return; const v = boat.p.clone().add(V(0, 3.1, 0)); cam.updateMatrixWorld(); v.project(cam); const w = innerWidth, half = e.offsetWidth / 2 + 10; e.style.left = clamp((v.x * .5 + .5) * w, half, w - half) + 'px'; e.style.top = clamp((.5 - v.y * .5) * innerHeight, 110, innerHeight - 40) + 'px';
+}
 let camPos = null; const ringMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { k: { value: 0 } }, vertexShader: 'varying vec2 u;uniform float t;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float k;void main(){float r=length(u),a=atan(u.y,u.x);float e=smoothstep(.86,.9,r)*(1.-smoothstep(.97,1.,r)),i=smoothstep(.02,.0,abs(r-k*.88)),f=.16*(1.-smoothstep(.9,.95,r)),d=smoothstep(.0,.3,sin(a*12.))*smoothstep(.72,.74,r)*(1.-smoothstep(.79,.81,r));float z=max(max(e,i*.9),max(f,d*.7));if(r>1.)discard;gl_FragColor=vec4(vec3(2.6,.16,.05),z);}' }), ringG = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
 const shellG = new THREE.SphereGeometry(.5, 12, 8), shellM = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 3.4, .9), fog: false });
 function predict(from, speed) { const a = boat.p.clone(); for (let i = 0; i < 3; i++) { const T = Math.hypot(from.x - a.x, from.z - a.z) / speed; a.copy(boat.p).addScaledVector(boat.v, T); } return a; }
@@ -220,14 +232,15 @@ function fireShell(from, to) { const T = Math.max(.5, Math.hypot(from.x - to.x, 
 function sea(dt) {
   const b = boat, prog = clamp((b.p.z - 15) / (FAR - 15), 0, 1); boat.tick(S.t, dt, inp, fx); motor(b.on, clamp(Math.abs(b.speed) / 15, 0, 1.4));
   if (b.on) {
-    if (FAR - b.p.z < 7) { S.stage = 'win'; b.on = false; motor(false); clearShots(); store.set('zone', ''); setTimeout(win, 900); return; }
+    if (FAR - b.p.z < 7) { S.stage = 'win'; b.on = false; motor(false); boatLoop(false); clearShots(); talk('win', true); store.set('zone', ''); setTimeout(win, 900); return; }
     S.shellT -= dt; if (S.shellT <= 0) { S.shellT = lerp(CFG.shellFar, CFG.shellNear, prog); const n = prog > .5 ? 3 : 2; for (let i = 0; i < n; i++) { const from = world.guns[Math.floor(rand(world.guns.length))].clone(), to = predict(from, CFG.shellSpeed), s = i ? 26 : 4.5; to.x += rand(-s, s); to.z = Math.min(to.z + rand(-s, s), FAR - 5); to.y = 0; fireShell(from, to); } }
     if (FAR - b.p.z < CFG.mgRange) { S.gunT -= dt; if (S.gunT <= 0) { if (S.burst <= 0) { S.burst = 9; S.gun = Math.floor(rand(world.guns.length)); } const o = world.guns[S.gun].clone().add(V(2, -1.4, 3)), a = predict(o, 220).add(V(rand(-4.2, 4.2), rand(0, 1.8), 0)), d = a.clone().sub(o).normalize(); bullets.push({ p: o, d, t: 0 }); fx.tracer(o, o.clone().addScaledVector(d, Math.min(o.distanceTo(a) + 12, 700)), 220, 1.6); fx.f.add({ p: o.clone(), v: V(), s0: 1.6, s1: 2.4, life: .06, c: [9, 5, 1.8], a: 1 }); if (S.burst % 2) sfx('enemy', b.p.clone().lerp(o, .12)); S.burst--; S.gunT = S.burst > 0 ? .11 : rand(1.3, 2.4); } }
+    if (!B.shore && FAR - b.p.z < 330) { B.shore = true; talk('shore', true); }
     const f = b.fwd; for (const o of world.sea) {
       if (!o.on) continue; const dx = o.x - b.p.x, dz = o.z - b.p.z; if (Math.abs(dx) + Math.abs(dz) > 24) continue; const k = clamp(dx * f.x + dz * f.z, -2.8, 3), ex = dx - f.x * k, ez = dz - f.z * k, d = Math.hypot(ex, ez); if (d > o.r) continue;
       if (o.kind === 'mine') { o.on = false; o.g.visible = false; const p = V(o.x, .5, o.z); fx.boom(p, 1.7, [.8, .78, .76]); fx.splash(p, 1.5); sfx('boom', p, 1.3); hurtBoat(25); }
-      else if (o.kind === 'kit') { o.on = false; o.g.visible = false; b.hp = Math.min(100, b.hp + 30); sfx('pick'); say('Лодка подлатана: +30', 2); }
-      else { const l = Math.hypot(dx, dz) || 1, ax = -dx / l, az = -dz / l; b.p.x += ax * .3; b.p.z += az * .3; b.v.set(ax * 6, 0, az * 6); b.speed = Math.min(b.speed, 2.5); if (S.t > (b.crash || 0)) { b.crash = S.t + 1.2; hurtBoat(10); sfx('metal', b.p); } }
+      else if (o.kind === 'kit') { o.on = false; o.g.visible = false; b.hp = Math.min(100, b.hp + 30); sfx('pick'); say('Лодка подлатана: +30', 2); talk('kit', true); }
+      else { const l = Math.hypot(dx, dz) || 1, ax = -dx / l, az = -dz / l; b.p.x += ax * .3; b.p.z += az * .3; b.v.set(ax * 6, 0, az * 6); b.speed = Math.min(b.speed, 2.5); if (S.t > (b.crash || 0)) { b.crash = S.t + 1.2; hurtBoat(10); sfx('metal', b.p); if (b.on) talk('wreck', true); } }
       if (!b.on) break;
     }
   }
@@ -235,7 +248,7 @@ function sea(dt) {
     s.t += dt; const l = s.T - s.t; s.g.position.set(s.from.x + s.v.x * s.t, s.from.y + s.v.y * s.t - 4.9 * s.t * s.t, s.from.z + s.v.z * s.t); const big = 1 + s.g.position.distanceTo(cam.position) * .006; s.g.scale.set(2.4 * big, big, big); s.g.rotation.set(0, Math.atan2(-s.v.z, s.v.x), Math.atan2(s.v.y - 9.8 * s.t, Math.hypot(s.v.x, s.v.z)));
     if (Math.random() < dt * 24) fx.n.add({ p: s.g.position.clone(), v: V(), s0: .5, s1: 2.4, life: .9, c: [.4, .37, .34], a: .35 });
     if (l < CFG.warn) { s.ring.visible = true; s.ring.position.set(s.to.x, wave(s.to.x, s.to.z, S.t) + .5, s.to.z); s.ring.material.uniforms.k.value = 1 - l / CFG.warn; } if (!s.w && l < 1.4) { s.w = true; sfx('whistle', s.to); } if (l > 0) return true;
-    scene.remove(s.g); scene.remove(s.ring); s.ring.material.dispose(); fx.splash(s.to, 1.9); fx.light(s.to.clone().add(V(0, 2, 0)), 700, 60, .3); fx.f.add({ p: s.to.clone().add(V(0, 1, 0)), v: V(), s0: 4, s1: 9, life: .14, c: [9, 5, 1.8], a: 1 }); sfx('boom', s.to); const d = Math.hypot(s.to.x - b.p.x, s.to.z - b.p.z); b.shake = Math.min(1, b.shake + 4 / (d + 4)); if (d < CFG.shellR) hurtBoat(CFG.shellDmg * (1 - .5 * d / CFG.shellR)); return false;
+    scene.remove(s.g); scene.remove(s.ring); s.ring.material.dispose(); fx.splash(s.to, 1.9); fx.light(s.to.clone().add(V(0, 2, 0)), 700, 60, .3); fx.f.add({ p: s.to.clone().add(V(0, 1, 0)), v: V(), s0: 4, s1: 9, life: .14, c: [9, 5, 1.8], a: 1 }); sfx('boom', s.to); const d = Math.hypot(s.to.x - b.p.x, s.to.z - b.p.z); b.shake = Math.min(1, b.shake + 4 / (d + 4)); if (d >= CFG.shellR && d < 13 && b.on && Math.random() < .35) talk('near'); if (d < CFG.shellR) hurtBoat(CFG.shellDmg * (1 - .5 * d / CFG.shellR)); return false;
   });
   bullets = bullets.filter(q => { q.t += dt; const a = q.p.clone(); q.p.addScaledVector(q.d, 220 * dt); const c = b.p.clone().add(V(0, .9, 0)), k = clamp(c.clone().sub(a).dot(q.d), 0, 220 * dt); if (b.on && a.clone().addScaledVector(q.d, k).distanceTo(c) < 1.9) { hurtBoat(CFG.mgDmg); fx.hit(c.add(V(rand(-1, 1), rand(-.4, .4), rand(-1, 1))), V(0, 1, 0), 'metal'); return false; } if (q.p.y < 0) { fx.hit(V(q.p.x, .1, q.p.z), V(0, 1, 0), 'water'); return false; } return q.t < 5; });
   if (b.hp < 40 && b.on && Math.random() < dt * 7) fx.n.add({ p: b.p.clone().addScaledVector(b.fwd, -3).add(V(0, 1.4, 0)), v: V(0, 2, 0), s0: .5, s1: 3.4, life: 2, c: [.07, .065, .06], a: .6 });
@@ -244,7 +257,7 @@ function boatCam(dt) {
   const b = boat, ms = .0021 * sens; P.yaw += inp.dx * ms; P.pitch = clamp(P.pitch - inp.dy * ms, -.9, .2); idle += dt; if (idle > 1.2 && b.on) { P.yaw += angDiff(b.yaw - P.yaw) * (1 - Math.exp(-2.4 * dt)); P.pitch = damp(P.pitch, -.17, 2.2, dt); }
   const narrow = clamp(1.25 / cam.aspect, 1, 1.7), d = 11.5 * narrow, f = V(Math.cos(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), Math.sin(P.yaw) * Math.cos(P.pitch)), t = b.p.clone().add(V(0, 2.3, 0)); const w = t.clone().addScaledVector(f, -d); w.y = Math.max(w.y, wave(w.x, w.z, S.t) + .8);
   if (!camPos) camPos = w.clone(); camPos.lerp(w, 1 - Math.exp(-14 * dt)); cam.position.copy(camPos); const q = b.shake * b.shake * .035; cam.lookAt(t.addScaledVector(b.fwd, 3)); cam.rotation.x += rand(-q, q); cam.rotation.y += rand(-q, q); cam.rotation.z += rand(-q, q) - b.steer * .02;
-  const fv = 66 + (b.boosting ? 9 : 0); cam.fov = damp(cam.fov, fv, 3, dt); cam.updateProjectionMatrix();
+  const fv = 66 + (b.boosting ? 9 : 0); cam.fov = damp(cam.fov, fv, 3, dt); cam.updateProjectionMatrix(); bubble(dt);
 }
 
 // ---------------------------------------------------------------- Ход миссии
@@ -260,7 +273,7 @@ function mission(dt) {
   else if (S.stage === 'hold') { S.hold -= dt; S.holdT -= dt; if (S.holdT <= 0 && S.hold > 8) { S.holdT = CFG.holdEvery; wavef(ZONES, CFG.holdWave, false); } if (S.hold <= 0) { S.stage = 'board'; say('Мотор заведён! В лодку!', 5); } }
   else if (S.stage === 'board') { const c = nearBoat(); $('use').hidden = !c; if (took('KeyE') && c) crossing(); }
   if (S.stage !== 'board') $('use').hidden = true;
-  boxes = boxes.filter(b => { if (P.hp > 0 && Math.hypot(b.position.x - P.p.x, b.position.z - P.p.z) < 1.7 && (P.ammo < CFG.ammo || P.nades < CFG.nades || P.hp < 100)) { P.ammo = Math.max(P.ammo, CFG.ammo); P.nades = CFG.nades; P.hp = 100; sfx('pick'); say('Боезапас и здоровье пополнены', 2); scene.remove(b); return false; } return true; });
+  boxes = boxes.filter(b => { if (P.hp > 0 && Math.hypot(b.position.x - P.p.x, b.position.z - P.p.z) < 1.7 && (P.nades < CFG.nades || P.hp < 100)) { P.nades = CFG.nades; P.hp = 100; sfx('pick'); say('Гранаты и здоровье пополнены', 2); scene.remove(b); return false; } return true; });
 }
 const nearBoat = () => Math.hypot(P.p.x - boat.p.x, P.p.z - boat.p.z) < 11.5;
 
@@ -272,18 +285,18 @@ function hud(dt) {
   const g = st === 'fight' ? V(barX(S.zone), 0, -20) : st === 'board' ? boat.p : V(PIER, 0, -9), m = st === 'boat' ? FAR - boat.p.z : Math.hypot(g.x - P.p.x, g.z - P.p.z), a = angDiff((st === 'boat' ? Math.PI / 2 : Math.atan2(g.z - P.p.z, g.x - P.p.x)) - P.yaw);
   set('dist', st === 'dead' ? '' : `${Math.abs(a) > 2.3 ? '↓' : a > .45 ? '→' : a < -.45 ? '←' : '↑'} ${Math.max(0, Math.round(m))} м`); $('cross').hidden = st !== 'boat'; if (st === 'boat') $('cross').firstElementChild.style.width = clamp((boat.p.z - 15) / (FAR - 15), 0, 1) * 100 + '%';
   const hp = foot ? P.hp : boat.hp; set('lifeName', (foot ? 'Здоровье ' : 'Лодка ') + Math.ceil(hp)); const bar = $('life').querySelector('.bar'); bar.firstElementChild.style.width = hp + '%'; bar.classList.toggle('low', hp < 35);
-  set('mag', foot ? P.reload > 0 ? '...' : String(P.mag) : Math.round(boat.boost * 100) + '%'); set('res', foot ? '/ ' + P.ammo : ''); set('nade', foot ? `Гранаты: ${P.nades}` : touch ? 'Форсаж' : 'Форсаж: Shift');
+  set('mag', foot ? '∞' : Math.round(boat.boost * 100) + '%'); set('nade', foot ? `Гранаты: ${P.nades}` : touch ? 'Форсаж' : 'Форсаж: Shift');
   const ch = $('aim'), gap = 6 + (P.sp || 0) * 2.2 + P.rec * 7; ch.style.opacity = foot && P.hp > 0 ? 1 - P.aim : 0; const c = ch.children; c[0].style.left = gap + 'px'; c[1].style.left = -gap - 9 + 'px'; c[2].style.top = gap + 'px'; c[3].style.top = -gap - 9 + 'px';
   const red = foot ? clamp(P.red * .8 + clamp(.45 - P.hp / 100, 0, .45) * 1.2, 0, 1) : boat.flash * .7; $('hurt').style.opacity = red; grade.uniforms.hurt.value = red;
   if (touch) for (const b of $('pad').querySelectorAll('button')) { const k = b.dataset.k; b.hidden = k === 'pause' ? false : foot ? k === 'boost' : k !== 'boost'; }
 }
 function screen(title, text, main, cont) { $('menu').hidden = false; $('hud').hidden = true; $('pad').hidden = true; document.querySelector('h1').textContent = title; $('lead').textContent = text; $('go').textContent = main; $('cont').hidden = !cont; $('sea').hidden = S.stage !== 'menu' && S.stage !== 'win'; $('keys').hidden = S.stage === 'dead'; free = false; document.body.style.cursor = ''; if (locked) document.exitPointerLock(); }
-function pause(on) { if (on === S.paused || S.stage === 'menu' || S.stage === 'win' || (S.stage === 'dead' && S.deadT > 1.4)) return; S.paused = on; if (on) { motor(false); screen('Пауза', 'Бой подождёт.', 'Продолжить', false); } else show(); }
+function pause(on) { if (on === S.paused || S.stage === 'menu' || S.stage === 'win' || (S.stage === 'dead' && S.deadT > 1.4)) return; S.paused = on; if (on) { motor(false); boatLoop(false); screen('Пауза', 'Бой подождёт.', 'Продолжить', false); } else show(); }
 function win() { const s = Math.round(S.time); screen('Берег достигнут', `Время ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}. Убито врагов: ${S.kills}. Гибелей: ${S.deaths}.`, 'Сыграть ещё раз', false); }
 function show() { $('menu').hidden = true; $('hud').hidden = false; $('pad').hidden = !touch; for (const k in hit) hit[k] = false; keys.fire = false; }
 function start(fn) { initAudio(); setMuted(!$('snd').checked); show(); grab(); fn(); }
 function fresh() { S.time = S.kills = S.deaths = 0; for (const b of world.barriers) { b.g.visible = true; for (const c of world.cols) if (c.tag === b.tag) c.on = true; } boat.reset(); }
-$('go').onclick = () => { if (S.paused) return start(() => { S.paused = false; }); if (S.stage === 'dead') return start(retry); start(() => { fresh(); beginAt(0); }); };
+$('go').onclick = () => { if (S.paused) return start(() => { S.paused = false; if (S.stage === 'boat') boatLoop(true); }); if (S.stage === 'dead') return start(retry); start(() => { fresh(); beginAt(0); }); };
 $('cont').onclick = () => start(() => { const z = store.get('zone'); fresh(); if (z === 'boat') crossing(); else beginAt(clamp(+z || 0, 0, ZONES - 1)); });
 $('sea').onclick = () => start(() => { fresh(); crossing(); });
 $('gfx').value = gfx; $('gfx').onchange = e => { store.set('gfx', e.target.value); location.reload(); }; $('sens').value = sens; $('sens').oninput = e => { sens = +e.target.value; store.set('sens', sens); }; $('snd').onchange = e => setMuted(!e.target.checked);
@@ -315,7 +328,7 @@ async function boot() {
   let n = 0; const tick = async () => { n++; $('load').firstElementChild.style.width = Math.min(100, n / 20 * 100) + '%'; await new Promise(r => setTimeout(r, 0)); };
   mats = await makeMats(tick); world = new World(scene, mats, low); await world.build(tick); fx = new Fx(scene); rifle = thirdRifle(mats);
   gun = new ViewGun(mats); gun.root.visible = false; const holder = new THREE.Group(); holder.scale.setScalar(.35); holder.add(gun.root); cam.add(holder);
-  const nt = mats._tex.sand.normalMap, wn = mats._tex.water = waterNoise(); void nt; water = makeWater(scene, wn); boat = new Boat(scene, mats, wn);
+  const nt = mats._tex.sand.normalMap, wn = mats._tex.water = waterNoise(); void nt; water = makeWater(scene, wn); boat = new Boat(scene, mats, wn, rifle);
   const { Batch, M, rbox } = await import('./geo.js'), b = new Batch(); b.add('wood', rbox(.95, .42, .55, .02), 0x6f7a45, M([0, .22, 0]), null, .9); for (const s of [-.3, .3]) b.add('steel', rbox(.04, .44, .57, .004), 0x33352c, M([s, .22, 0])); b.add('paint', rbox(.34, .012, .1, .003), 0xc2211a, M([0, .435, 0])); b.add('paint', rbox(.1, .013, .34, .003), 0xc2211a, M([0, .435, 0])); b.add('paint', rbox(.44, .006, .44, .003), 0xe4ddcc, M([0, .43, 0])); boxModel = b.build(mats);
   // Группа у бункера для заставки
   for (const [x, z, y, k, m] of [[25, -11, 2.6, 'enemy', 0], [27.5, -7.4, 2.9, 'assault', 1], [33, -5.5, 2.2, 'enemy', 0]]) { const e = new Enemy(k, V(ZONE0 + x, 0, z), { p: V() }, false); e.yaw = y; e.mood = m ? 'run' : 'shoot'; e.sees = !m; enemies.push(e); e.m.s.aim = m ? .3 : .55; }
@@ -327,5 +340,5 @@ function waterNoise() { // нормали мелкой ряби в RG, пена 
 }
 import { fbm } from './util.js';
 function noiseF(S) { const a = new Float32Array(S * S), b = new Float32Array(S * S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const u = x / S, v = y / S; a[y * S + x] = (1 - Math.abs(fbm(u * 8, v * 8, 4, 8, 3) * 2 - 1)) * .7 + fbm(u * 16, v * 16, 3, 16, 8) * .4; const c = Math.abs(fbm(u * 7, v * 7, 4, 7, 12) * 2 - 1), e = fbm(u * 20, v * 20, 3, 20, 15); b[y * S + x] = clamp(1.05 - c * 3.1 + (e - .5) * .7, 0, 1); } return [a, b]; }
-window.game = { S, P, CFG, cam, scene, renderer, get enemies() { return enemies; }, get boat() { return boat; }, get world() { return world; }, get fx() { return fx; }, get gun() { return gun; }, get shells() { return shells; }, keys, step, crossing, beginAt, start, show, render: () => comp.render(), hurt, boom };
+window.game = { S, P, CFG, cam, scene, renderer, get enemies() { return enemies; }, get boat() { return boat; }, get world() { return world; }, get fx() { return fx; }, get gun() { return gun; }, get shells() { return shells; }, keys, loopPlaying, step, crossing, beginAt, start, show, render: () => comp.render(), hurt, boom };
 boot().catch(e => { console.error(e); $('load').innerHTML = ''; $('load').textContent = 'Не удалось запустить 3D. Откройте игру в свежем Chrome, Edge или Firefox и проверьте, что включено аппаратное ускорение.'; $('load').style.height = 'auto'; });

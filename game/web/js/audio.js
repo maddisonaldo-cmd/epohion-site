@@ -59,6 +59,15 @@ const S = {
   metal(p) { const b = bus(p, .4, 25, .4); if (b) { tone(b, 'triangle', rand(1400, 2600), 900, .5, .12); burst(b, 'highpass', 3000, 2000, .5, .05); } }
 };
 export function sfx(name, p, v) { if (ctx && !muted) try { S[name](p, v); } catch (e) { /* звук не критичен */ } }
+// Запись, которая без остановки играет на лодке
+let loopBuf, loopOn = false, loopSrc = null;
+export function boatLoop(on) {
+  loopOn = on; if (!ctx) return;
+  if (on && !loopBuf) { loopBuf = fetch('sound/boat.wav').then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)).then(b => { loopBuf = b; boatLoop(loopOn); }).catch(() => { loopBuf = null; }); return; }
+  if (on && !loopSrc && loopBuf instanceof AudioBuffer) { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = loopBuf; s.loop = true; g.gain.value = .9; s.connect(g); g.connect(out); s.start(); loopSrc = s; }
+  if (!on && loopSrc) { loopSrc.stop(); loopSrc = null; }
+}
+export const loopPlaying = () => !!loopSrc;
 export function motor(on, power = 0) {
   if (!ctx) return;
   if (on && !engine) {
