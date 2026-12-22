@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Последний берег</title>
+<meta name="claude:search" content="Трёхмерный шутер от первого лица в браузере на русском языке. Игрок пробивается по захваченному побережью к причалу, затем ведёт лодку от третьего лица под обстрелом на другой берег. Закат, море, противники в противогазах. Военная игра, боевик, FPS.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud" hidden>
+  <div id="hurt"></div><div id="dirs"></div>
+  <div id="top"><p id="goal"></p><p id="dist"></p><div id="cross"><i></i></div></div>
+  <p id="msg"></p>
+  <div id="aim"><b></b><b></b><b></b><b></b></div><div id="mark"></div>
+  <div id="life"><span id="lifeName"></span><div class="bar"><i></i></div></div>
+  <div id="ammo"><p><span id="mag"></span><small id="res"></small></p><p id="nade"></p></div>
+  <button id="use" hidden>Сесть в лодку <kbd>E</kbd></button>
+</div>
+<div id="pad" hidden>
+  <div id="stick"><i></i></div>
+  <button data-k="fire">Огонь</button><button data-k="aim">Прицел</button><button data-k="reload">Заряд</button><button data-k="nade">Граната</button><button data-k="jump">Прыжок</button><button data-k="crouch">Сесть</button><button data-k="boost">Форсаж</button><button data-k="pause">Пауза</button>
+</div>
+<main id="menu">
+  <section>
+    <h1>Последний берег</h1>
+    <p id="lead">Пробейтесь к причалу, заведите лодку и уйдите под огнём на другую сторону.</p>
+    <div id="load"><i></i><span>Строим побережье</span></div>
+    <nav id="acts" hidden>
+      <button id="go">Начать</button><button id="cont" hidden>Продолжить</button><button id="sea">Сразу к лодке</button>
+    </nav>
+    <div id="opts" hidden>
+      <label>Графика <select id="gfx"><option value="auto">Авто</option><option value="low">Быстрая</option><option value="high">Красивая</option></select></label>
+      <label>Мышь <input id="sens" type="range" min="0.2" max="3" step="0.1" value="1"></label>
+      <label>Звук <input id="snd" type="checkbox" checked></label>
+    </div>
+    <dl id="keys">
+      <div><dt>WASD</dt><dd>идти, рулить</dd></div><div><dt>Мышь</dt><dd>огонь и прицел</dd></div><div><dt>Shift</dt><dd>бег, форсаж</dd></div><div><dt>C</dt><dd>присесть</dd></div><div><dt>R</dt><dd>перезарядка</dd></div><div><dt>G</dt><dd>граната</dd></div><div><dt>P</dt><dd>пауза</dd></div>
+    </dl>
+  </section>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
