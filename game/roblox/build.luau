@@ -34,7 +34,7 @@ builder(config, heights).build(map, RS)
 
 make("ModuleScript", "Config", RS, { Source = src("Config.luau") })
 make("ModuleScript", "Heights", RS, { Source = src("Heights.luau") })
-make("Script", "Terrain", svc("ServerScriptService"), { Source = src("Terrain.server.luau") })
+make("Script", "Landscape", svc("ServerScriptService"), { Source = src("Landscape.server.luau") })
 make("LocalScript", "Game", make("StarterPlayerScripts", "StarterPlayerScripts", svc("StarterPlayer")), { Source = src("Game.client.luau") })
 make("Sound", "BoatSound", svc("SoundService"), { Looped = true, Volume = 3 })
 local col, E = roblox.Color3.fromRGB, roblox.Enum
